@@ -1,13 +1,75 @@
-# Uso: docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+# Archivo autonomo para Coolify; no combinar con el Compose de desarrollo.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 services:
-  frontend:
-    ports: !override ["127.0.0.1:3000:80"]
   db:
-    ports: !reset []
-  backend:
-    ports: !reset []
+    image: postgres:17.6-alpine
     environment:
-      SPRING_PROFILES_ACTIVE: prod
+      POSTGRES_DB: ams
+      POSTGRES_USER: ${DB_USER:?Configura DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      TZ: UTC
+    command: [postgres, -c, shared_buffers=128MB, -c, max_connections=40, -c, work_mem=4MB, -c, maintenance_work_mem=64MB]
+    expose: ["5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [data]
+    mem_limit: 512m
+    cpus: 0.50
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d ams']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+    logging: *logging
+  backend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/yvghost/asset-management}/backend:${IMAGE_TAG:?Configura IMAGE_TAG}
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/ams
+      DB_USER: ${DB_USER:?Configura DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       DEMO_ENABLED: "false"
       COOKIE_SECURE: "true"
       API_DOCS_ENABLED: "false"
+      BOOTSTRAP_ENABLED: "false"
+      LIFECYCLE_ALERT_MONTHS: ${LIFECYCLE_ALERT_MONTHS:-6}
+      MASTER_ENABLED: ${MASTER_ENABLED:-false}
+      MASTER_EMAIL: ${MASTER_EMAIL:-}
+      MASTER_PASSWORD: ${MASTER_PASSWORD:-}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Configura PUBLIC_APP_URL}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m -XX:MaxMetaspaceSize=192m -XX:+ExitOnOutOfMemoryError
+      TZ: UTC
+    expose: ["8080"]
+    networks: [data, api]
+    mem_limit: 1g
+    cpus: 1.0
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+  frontend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/yvghost/asset-management}/frontend:${IMAGE_TAG:?Configura IMAGE_TAG}
+    environment:
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?Configura PUBLIC_APP_URL}
+    expose: ["80"]
+    networks: [default, api]
+    mem_limit: 128m
+    cpus: 0.25
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+networks:
+  default: {}
+  data:
+    internal: true
+  api:
+    internal: true
+volumes:
+  postgres_data: {}

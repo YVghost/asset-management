@@ -10,7 +10,7 @@ MVP de inventario de tecnología para varias empresas: hardware, licencias y ser
 
 ## Inicio local
 
-Requiere Docker Desktop con motor Linux activo y Docker Compose **2.24.4 o posterior** (el archivo de producción usa `!reset`). No necesitas instalar Java, Node ni PostgreSQL para ejecutar los contenedores.
+Requiere Docker Desktop con motor Linux activo y Docker Compose **2.24.4 o posterior**. No necesitas instalar Java, Node ni PostgreSQL para ejecutar los contenedores.
 
 Desde la raíz del repositorio, en PowerShell:
 
@@ -248,13 +248,7 @@ Consulta [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) para los resultados de valid
 
 ## Preparación de producción y VPS
 
-1. Usa una base/volumen vacío y credenciales externas propias. Establece `DEMO_ENABLED=false`, perfil `prod`, `COOKIE_SECURE=true`, `API_DOCS_ENABLED=false`.
-2. Para la primera cuenta, define temporalmente `BOOTSTRAP_ENABLED=true`, `BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD` y `BOOTSTRAP_ORGANIZATION`. Solo funciona si no existen usuarios. Después del primer arranque, desactiva bootstrap y elimina sus variables sensibles.
-3. Ejecuta `docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build`. La superposición elimina puertos públicos de PostgreSQL y backend, desactiva demo y documentación y activa cookies Secure. El frontend queda enlazado a 127.0.0.1:3000.
-4. Configura Caddy/Nginx del VPS con TLS frente a 127.0.0.1:3000, firewall y DNS. Usa el mismo origen para frontend y API. El backend corre como usuario no root y Actuator solo publica salud. Ninguna imagen contiene `.env`.
-5. Define la política de backups, supervisión, actualizaciones de imágenes y rotación de credenciales antes de usar datos reales. Para sesiones compartidas y alta disponibilidad, añade Spring Session en una fase posterior.
-
-Las imágenes usan etiquetas concretas. Esta entrega no despliega recursos externos ni publica un sitio en la nube.
+Usa el archivo autónomo `docker-compose.production.yml` con imágenes precompiladas de GHCR. No lo combines con el Compose de desarrollo. Configuración, cuenta maestra, backups, actualización y rollback: [guía de Coolify](docs/COOLIFY_PRODUCTION.md).
 
 ## Respaldo y restauración
 
