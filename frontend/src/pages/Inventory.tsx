@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -37,6 +37,7 @@ export function Inventory({
   const [more, setMore] = useState(false),
     [downloadError, setDownloadError] = useState<unknown>();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  useEffect(() => setSelected(new Set()), [org.id, kind, assignments, reports]);
   const page = Number(params.get("page") || 0);
   const filters = new URLSearchParams(params);
   if (kind) filters.set("kind", kind);
@@ -199,11 +200,19 @@ export function Inventory({
             onChange={(e) => update("status", e.target.value)}
           >
             <option value="">Todos los estados</option>
-            {Object.entries(statuses).map(([k, v]) => (
-              <option value={k} key={k}>
-                {v}
-              </option>
-            ))}
+            {Object.entries(statuses)
+              .filter(([k]) =>
+                kind === "DIGITAL"
+                  ? ["AVAILABLE", "PAYMENT_STOPPED"].includes(k)
+                  : kind === "HARDWARE"
+                    ? k !== "PAYMENT_STOPPED"
+                    : true,
+              )
+              .map(([k, v]) => (
+                <option value={k} key={k}>
+                  {v}
+                </option>
+              ))}
           </select>
           <button className="button secondary" onClick={() => setMore(!more)}>
             <SlidersHorizontal size={16} />
@@ -445,7 +454,7 @@ export function Inventory({
               ))}
           </div>
         )}
-        {selected.size > 0 && (
+        {kind !== "DIGITAL" && selected.size > 0 && (
           <div className="selection-bar">
             <strong>{selected.size} activos seleccionados</strong>
             <button
@@ -474,27 +483,40 @@ export function Inventory({
             <table>
               <thead>
                 <tr>
-                  <th>
-                    <input
-                      type="checkbox"
-                      aria-label="Seleccionar activos de esta página"
-                      checked={
-                        q.data.content.length > 0 &&
-                        q.data.content.every((a) => selected.has(a.id))
-                      }
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setSelected((previous) => {
-                          const next = new Set(previous);
-                          for (const a of q.data.content) {
-                            if (checked && next.size < 100) next.add(a.id);
-                            else if (!checked) next.delete(a.id);
-                          }
-                          return next;
-                        });
-                      }}
-                    />
-                  </th>
+                  {kind !== "DIGITAL" && (
+                    <th>
+                      <input
+                        type="checkbox"
+                        disabled={
+                          kind === "DIGITAL" ||
+                          !q.data.content.some(
+                            (a) => a.asset_kind === "HARDWARE",
+                          )
+                        }
+                        aria-label="Seleccionar activos de esta página"
+                        checked={
+                          q.data.content.some(
+                            (a) => a.asset_kind === "HARDWARE",
+                          ) &&
+                          q.data.content
+                            .filter((a) => a.asset_kind === "HARDWARE")
+                            .every((a) => selected.has(a.id))
+                        }
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelected((previous) => {
+                            const next = new Set(previous);
+                            for (const a of q.data.content) {
+                              if (a.asset_kind !== "HARDWARE") continue;
+                              if (checked && next.size < 100) next.add(a.id);
+                              else if (!checked) next.delete(a.id);
+                            }
+                            return next;
+                          });
+                        }}
+                      />
+                    </th>
+                  )}
                   <th>ACTIVO</th>
                   <th>CATEGORÍA</th>
                   <th>ESTADO</th>
@@ -510,14 +532,18 @@ export function Inventory({
               <tbody>
                 {q.data.content.map((a) => (
                   <tr key={a.id}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={"Seleccionar " + a.asset_code}
-                        checked={selected.has(a.id)}
-                        onChange={(e) => select(a.id, e.target.checked)}
-                      />
-                    </td>
+                    {kind !== "DIGITAL" && (
+                      <td>
+                        {a.asset_kind === "HARDWARE" && (
+                          <input
+                            type="checkbox"
+                            aria-label={"Seleccionar " + a.asset_code}
+                            checked={selected.has(a.id)}
+                            onChange={(e) => select(a.id, e.target.checked)}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td>
                       <Link to={"/assets/" + a.id} className="asset-cell">
                         <span

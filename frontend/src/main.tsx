@@ -31,6 +31,7 @@ import {
   Menu,
   ChevronRight,
   ShieldCheck,
+  Archive,
 } from "lucide-react";
 import { api } from "./services/api";
 import { SessionContext, useSession } from "./hooks/session";
@@ -40,6 +41,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Inventory } from "./pages/Inventory";
 import { AssetForm } from "./pages/AssetForm";
 import { AssetDetail } from "./pages/AssetDetail";
+import { AssetHistory } from "./pages/AssetHistory";
 import { Catalog, EmployeeDetail } from "./pages/Catalogs";
 import { SystemAdmin } from "./pages/SystemAdmin";
 import { useOrganizationBrand } from "./branding";
@@ -61,6 +63,7 @@ const nav = [
   ["/locations", "Ubicaciones", MapPin],
   ["/suppliers", "Proveedores", Truck],
   ["/reports", "Reportes", ChartNoAxesCombined],
+  ["/asset-history", "Histórico de activos", Archive],
   ["/settings", "Configuración", Settings],
 ] as const;
 function App() {
@@ -297,6 +300,7 @@ function Shell() {
             <Route path="/digital" element={<Inventory kind="DIGITAL" />} />
             <Route path="/assignments" element={<Inventory assignments />} />
             <Route path="/reports" element={<Inventory reports />} />
+            <Route path="/asset-history" element={<AssetHistory />} />
             <Route path="/assets/new" element={<AssetForm />} />
             <Route path="/assets/:id" element={<AssetDetail />} />
             <Route path="/assets/:id/edit" element={<AssetForm />} />

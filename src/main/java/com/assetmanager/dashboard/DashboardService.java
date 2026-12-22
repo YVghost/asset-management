@@ -28,6 +28,7 @@ public class DashboardService {
                 + " status='ASSIGNED') assigned,count(*) filter(where status='AVAILABLE')"
                 + " available,count(*) filter(where status='IN_MAINTENANCE') maintenance,count(*)"
                 + " filter(where status in ('RETIRED','DISPOSED')) retired,count(*) filter(where"
+                + " status='PAYMENT_STOPPED') payment_stopped,count(*) filter(where"
                 + " (in_service_date+make_interval(months=>useful_life_months))::date between"
                 + " current_date and (current_date+make_interval(months=>?))::date)"
                 + " lifecycle_expiring,count(*) filter(where"
@@ -45,7 +46,8 @@ public class DashboardService {
     counts.put(
         "digital_expiring",
         db.queryForObject(
-            "select count(*) from digital_asset_details where organization_id=? and expiration_date"
+            "select count(*) from digital_asset_details d join assets a on a.id=d.asset_id"
+                + " where d.organization_id=? and a.status<>'PAYMENT_STOPPED' and d.expiration_date"
                 + " between current_date and current_date+30",
             Long.class,
             org));

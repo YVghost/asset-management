@@ -160,6 +160,9 @@ public class AssetService {
     } else {
       var d = in.digital();
       if (d == null) throw ApiException.invalid("Faltan los datos del activo digital");
+      if ("PAYMENT_STOPPED".equals(a.status) && d.autoRenew())
+        throw ApiException.invalid(
+            "Una licencia cuyo pago ha cesado no puede renovarse automáticamente");
       reference(org, "employees", d.responsibleEmployeeId());
       if (d.activationDate() != null
           && d.expirationDate() != null
@@ -357,8 +360,9 @@ public class AssetService {
               + " current_date");
     if ("DIGITAL".equals(f.expiry()))
       w.append(
-          " and exists(select 1 from digital_asset_details dd where dd.asset_id=a.id and"
-              + " dd.expiration_date between current_date and current_date+30)");
+          " and a.status<>'PAYMENT_STOPPED' and exists(select 1 from digital_asset_details dd where"
+              + " dd.asset_id=a.id and dd.expiration_date between current_date and"
+              + " current_date+30)");
     if ("WARRANTY".equals(f.expiry()))
       w.append(" and h.warranty_end_date between current_date and current_date+30");
     if ("CURRENT".equals(f.lifecycle()))
@@ -544,21 +548,121 @@ public class AssetService {
               org,
               id));
     row.put("events", audit.history(org, id));
+    var archive =
+        db.queryForList(
+            "select * from asset_archive_entries where organization_id=? and asset_id=?"
+                + " order by recorded_at desc,id desc limit 1",
+            org,
+            id);
+    row.put("archive", archive.isEmpty() ? null : archive.getFirst());
     return row;
   }
 
   @Transactional
   public Map<String, Object> status(UUID org, UUID id, String next) {
+    return status(org, id, next, null);
+  }
+
+  @Transactional
+  public Map<String, Object> status(UUID org, UUID id, String next, String reason) {
     var a = locked(org, id);
-    if (!Set.of("AVAILABLE", "IN_MAINTENANCE", "RETIRED", "DISPOSED", "LOST").contains(next))
-      throw ApiException.invalid("Estado no válido");
+    boolean digital = "DIGITAL".equals(a.assetKind);
+    var allowed =
+        digital
+            ? Set.of("AVAILABLE", "PAYMENT_STOPPED")
+            : Set.of("AVAILABLE", "IN_MAINTENANCE", "RETIRED", "DISPOSED", "LOST");
+    if (!allowed.contains(next)) throw ApiException.invalid("Estado no válido");
     if (a.status.equals("ASSIGNED"))
       throw ApiException.conflict("Registra primero la devolución del activo");
+    if (a.status.equals(next)) return detail(org, id);
+    boolean close = Set.of("RETIRED", "DISPOSED", "PAYMENT_STOPPED").contains(next);
+    if (close && (reason == null || reason.isBlank() || reason.trim().length() > 2000))
+      throw ApiException.invalid("Indica el motivo (entre 1 y 2000 caracteres)");
     String before = a.status;
     a.status = next;
     a.updatedAt = Instant.now();
     assets.saveAndFlush(a);
-    audit.record(org, id, "STATUS_CHANGED", Map.of("before", before, "after", next));
+    if (close) {
+      db.update(
+          "insert into asset_archive_entries(organization_id,asset_id,category_id,category_name,"
+              + "asset_code,asset_name,asset_kind,acquisition_date,status,occurred_at,reason)"
+              + " select"
+              + " a.organization_id,a.id,a.category_id,c.name,a.asset_code,a.name,a.asset_kind,a.acquisition_date,a.status,?,?"
+              + " from assets a join asset_categories c on c.id=a.category_id where a.id=? and"
+              + " a.organization_id=?",
+          java.sql.Timestamp.from(a.updatedAt),
+          reason.trim(),
+          id,
+          org);
+      if (digital)
+        db.update(
+            "update digital_asset_details set auto_renew=false where asset_id=? and"
+                + " organization_id=?",
+            id,
+            org);
+    }
+    audit.record(
+        org,
+        id,
+        "STATUS_CHANGED",
+        close
+            ? Map.of("before", before, "after", next, "reason", reason.trim())
+            : Map.of("before", before, "after", next));
     return detail(org, id);
+  }
+
+  private void archiveAccess(UUID org, String kind) {
+    access.role(org);
+    if (!Set.of("HARDWARE", "DIGITAL").contains(kind))
+      throw ApiException.invalid("Tipo de activo no válido");
+  }
+
+  public List<Map<String, Object>> archiveCategories(UUID org, String kind) {
+    archiveAccess(org, kind);
+    return db.queryForList(
+        "select e.category_id,c.name category_name,count(*) total from asset_archive_entries e join"
+            + " asset_categories c on c.id=e.category_id where e.organization_id=? and"
+            + " e.asset_kind=? group by e.category_id,c.name order by c.name,e.category_id",
+        org,
+        kind);
+  }
+
+  public Map<String, Object> archive(
+      UUID org, String kind, UUID categoryId, String search, int page, int size) {
+    archiveAccess(org, kind);
+    String where = " where organization_id=? and asset_kind=?";
+    List<Object> args = new ArrayList<>(List.of(org, kind));
+    if (categoryId != null) {
+      where += " and category_id=?";
+      args.add(categoryId);
+    }
+    if (search != null && !search.isBlank()) {
+      where += " and (asset_name ilike ? or asset_code ilike ? or reason ilike ?)";
+      for (int i = 0; i < 3; i++) args.add("%" + search + "%");
+    }
+    Long total =
+        db.queryForObject(
+            "select count(*) from asset_archive_entries" + where, Long.class, args.toArray());
+    page = Math.max(0, page);
+    size = Math.max(1, Math.min(100, size));
+    args.add(size);
+    args.add(page * size);
+    var rows =
+        db.queryForList(
+            "select * from asset_archive_entries"
+                + where
+                + " order by occurred_at desc nulls last,recorded_at desc,id desc limit ? offset ?",
+            args.toArray());
+    return Map.of(
+        "content",
+        rows,
+        "totalElements",
+        total,
+        "page",
+        page,
+        "size",
+        size,
+        "totalPages",
+        (total + size - 1) / size);
   }
 }

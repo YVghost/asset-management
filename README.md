@@ -8,6 +8,16 @@ La actualización de temas por organización, filtros históricos y etiquetas QR
 
 MVP de inventario de tecnología para varias empresas: hardware, licencias y servicios digitales, empleados, entregas, devoluciones, transferencias, vida útil, alertas, auditoría y exportación CSV. La interfaz está en español y utiliza la API y PostgreSQL para todas las operaciones.
 
+## Bajas y cese de pago de licencias
+
+El hardware admite mantenimiento y baja. La baja exige un motivo y conserva el activo y sus movimientos. Las licencias utilizan **Dejar de pagar**, que registra el estado `PAYMENT_STOPPED`, exige un motivo y desactiva la renovación automática en AMS. La cancelación con el proveedor se realiza por separado. Las licencias con pago suspendido no generan avisos de próximo vencimiento y no admiten mantenimiento, baja física ni QR; las etiquetas y su resolución quedan reservadas al hardware.
+
+**Histórico de activos** (`/asset-history`) separa las bajas de hardware y los ceses de pago digitales por categoría. Incluye búsqueda y paginación, fecha de adquisición, fecha de la operación, motivo y enlace a la ficha. Cada operación conserva una copia de los datos del activo y su categoría; las ediciones o reactivaciones posteriores no alteran esos registros. Los lectores pueden consultar el histórico de sus organizaciones y solo los gestores pueden registrar cambios.
+
+La migración V6 recupera las bajas documentadas en la auditoría, incluidas las de activos reactivados, y los activos que ya estaban de baja. Los datos de identificación y categoría anteriores a V6 se toman de la ficha existente al migrar, porque la auditoría antigua no guardaba esas copias. Las fechas o motivos sin evidencia quedan como no registrados. Las licencias que estaban dadas de baja pasan a pago suspendido. Flyway aplica V6 al iniciar la nueva versión; no se modifican V1–V5.
+
+El script `scripts/seed-lifecycle-demo.py` prepara cinco ejemplos ficticios en una organización independiente marcada `DEMO-AMS-V6`. Se ejecuta en el host Docker autorizado usando las credenciales existentes en memoria; sin `--apply` solo consulta y describe la preparación. No crea usuarios ni reinicia ejemplos ya existentes y no requiere activar el seed de desarrollo.
+
 ## Inicio local
 
 Requiere Docker Desktop con motor Linux activo y Docker Compose **2.24.4 o posterior**. No necesitas instalar Java, Node ni PostgreSQL para ejecutar los contenedores.

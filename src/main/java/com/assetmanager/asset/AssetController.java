@@ -66,12 +66,30 @@ public class AssetController {
         request.getRequestURI().contains("/hardware-assets/") ? "HARDWARE" : "DIGITAL");
   }
 
-  public record Status(@NotBlank String status) {}
+  public record Status(
+      @NotBlank String status, @jakarta.validation.constraints.Size(max = 2000) String reason) {}
 
   @PatchMapping("/assets/{id}/status")
   public Map<String, Object> status(
       @PathVariable UUID org, @PathVariable UUID id, @Valid @RequestBody Status input) {
-    return assets.status(org, id, input.status());
+    return assets.status(org, id, input.status(), input.reason());
+  }
+
+  @GetMapping("/assets/archive/categories")
+  public List<Map<String, Object>> archiveCategories(
+      @PathVariable UUID org, @RequestParam(defaultValue = "HARDWARE") String kind) {
+    return assets.archiveCategories(org, kind);
+  }
+
+  @GetMapping("/assets/archive")
+  public Map<String, Object> archive(
+      @PathVariable UUID org,
+      @RequestParam(defaultValue = "HARDWARE") String kind,
+      @RequestParam(required = false) UUID categoryId,
+      @RequestParam(defaultValue = "") String search,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return assets.archive(org, kind, categoryId, search, page, size);
   }
 
   @PostMapping("/assets/{id}/assign")

@@ -761,7 +761,7 @@ class InventoryIntegrationTest {
     assertThrows(
         com.assetmanager.shared.ApiException.class,
         () -> assignments.assign(org, id, delivery(outsider), false));
-    assets.status(org, id, "RETIRED");
+    assets.status(org, id, "RETIRED", "Fin de vida útil");
     assertThrows(
         com.assetmanager.shared.ApiException.class,
         () -> assignments.assign(org, id, delivery(employee), false));
@@ -987,6 +987,97 @@ class InventoryIntegrationTest {
         401,
         http(client, root + "/tracking/" + saved.get("tracking_id"), "GET", null, null)
             .statusCode());
+  }
+
+  @Test
+  void digitalPaymentsCannotUseHardwareStatesAndStopRenewalWithoutLosingHistory() {
+    UUID id =
+        (UUID) assets.save(org, null, input("DIG-" + UUID.randomUUID(), true), "DIGITAL").get("id");
+    for (String invalid : List.of("IN_MAINTENANCE", "RETIRED", "DISPOSED", "LOST"))
+      assertThrows(
+          com.assetmanager.shared.ApiException.class,
+          () -> assets.status(org, id, invalid, "Motivo"));
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> assets.status(org, id, "PAYMENT_STOPPED", " "));
+    assertEquals("AVAILABLE", assets.detail(org, id).get("status"));
+    assets.status(org, id, "PAYMENT_STOPPED", "  Servicio sin uso  ");
+    var detail = assets.detail(org, id);
+    assertEquals("PAYMENT_STOPPED", detail.get("status"));
+    assertEquals(false, ((Map<?, ?>) detail.get("digital")).get("auto_renew"));
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> assets.save(org, id, input("RENEW", true), "DIGITAL"));
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> tracking.resolve((UUID) detail.get("tracking_id")));
+    var archive = assets.archive(org, "DIGITAL", digitalCategory, "sin uso", 0, 20);
+    assertEquals(1L, ((Number) archive.get("totalElements")).longValue());
+    var entry = (Map<?, ?>) ((List<?>) archive.get("content")).getFirst();
+    assertEquals("Servicio sin uso", entry.get("reason"));
+    assertNotNull(entry.get("occurred_at"));
+    assertEquals(
+        LocalDate.of(2025, 1, 1), ((java.sql.Date) entry.get("acquisition_date")).toLocalDate());
+    assets.status(org, id, "PAYMENT_STOPPED", "Intento duplicado");
+    assertEquals(
+        1L,
+        ((Number) assets.archive(org, "DIGITAL", null, "", 0, 20).get("totalElements"))
+            .longValue());
+    assertEquals(
+        0L,
+        filterCount(
+            new AssetService.Filter(null, null, null, null, null, null, null, null, "DIGITAL")));
+  }
+
+  @Test
+  void hardwareArchiveRequiresReasonAndPreservesSnapshotsAcrossEditsAndReactivation() {
+    UUID id = hardware();
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> assets.status(org, id, "PAYMENT_STOPPED", "No aplica"));
+    assertThrows(
+        com.assetmanager.shared.ApiException.class, () -> assets.status(org, id, "RETIRED"));
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> assets.status(org, id, "RETIRED", "x".repeat(2001)));
+    assets.status(org, id, "RETIRED", "Daño irreparable");
+    var first =
+        ((List<?>) assets.archive(org, "HARDWARE", category, "", 0, 20).get("content")).getFirst();
+    db.update(
+        "update asset_categories set name='Categoría renombrada',active=false where id=?",
+        category);
+    assets.status(org, id, "AVAILABLE");
+    assets.save(org, id, input("RENAMED", false), "HARDWARE");
+    assets.status(org, id, "DISPOSED", "Reciclaje autorizado");
+    var archive = assets.archive(org, "HARDWARE", category, "", 0, 1);
+    assertEquals(2L, ((Number) archive.get("totalElements")).longValue());
+    assertEquals(1, ((List<?>) archive.get("content")).size());
+    var old =
+        ((List<?>) assets.archive(org, "HARDWARE", category, "Daño", 0, 20).get("content"))
+            .getFirst();
+    assertEquals(first, old);
+    assertEquals("Laptops", ((Map<?, ?>) old).get("category_name"));
+    assertEquals(1, assets.archiveCategories(org, "HARDWARE").size());
+    assertEquals(
+        0L,
+        ((Number) assets.archive(org, "HARDWARE", digitalCategory, "", 0, 20).get("totalElements"))
+            .longValue());
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> assets.archive(other, "HARDWARE", null, "", 0, 20));
+    assertThrows(
+        com.assetmanager.shared.ApiException.class,
+        () -> assets.archiveCategories(other, "HARDWARE"));
+    db.update(
+        "update organization_memberships set role='VIEWER' where user_id=? and organization_id=?",
+        user,
+        org);
+    assertEquals(
+        2L,
+        ((Number) assets.archive(org, "HARDWARE", null, "", 0, 20).get("totalElements"))
+            .longValue());
+    assertThrows(
+        com.assetmanager.shared.ApiException.class, () -> assets.status(org, id, "AVAILABLE"));
   }
 
   java.net.http.HttpResponse<String> http(

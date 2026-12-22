@@ -58,10 +58,12 @@ export function AssetDetail() {
             {a.asset_kind === "HARDWARE" ? "Hardware" : "Activo digital"}
           </p>
         </div>
-        <Link className="button secondary" to={"/labels?ids=" + id}>
-          <QrCode size={18} />
-          Etiqueta QR
-        </Link>
+        {a.asset_kind === "HARDWARE" && (
+          <Link className="button secondary" to={"/labels?ids=" + id}>
+            <QrCode size={18} />
+            Etiqueta QR
+          </Link>
+        )}
         {write && (
           <Link className="button secondary" to={`/assets/${id}/edit`}>
             <Pencil size={16} />
@@ -101,6 +103,44 @@ export function AssetDetail() {
               ))}
             </dl>
           </section>
+          {a.archive && (
+            <section className="panel detail-panel">
+              <h2>
+                {a.archive.asset_kind === "DIGITAL"
+                  ? "Cese de pago registrado"
+                  : "Baja registrada"}
+              </h2>
+              <dl className="details">
+                <div>
+                  <dt>Fecha</dt>
+                  <dd>
+                    {a.archive.occurred_at
+                      ? date(a.archive.occurred_at)
+                      : "Fecha no registrada"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Motivo</dt>
+                  <dd>{a.archive.reason || "Motivo no registrado"}</dd>
+                </div>
+                <div>
+                  <dt>Categoría al registrar</dt>
+                  <dd>{a.archive.category_name}</dd>
+                </div>
+              </dl>
+              <Link
+                className="text-link"
+                to={
+                  "/asset-history?kind=" +
+                  a.asset_kind +
+                  "&categoryId=" +
+                  a.archive.category_id
+                }
+              >
+                Ver histórico de la categoría →
+              </Link>
+            </section>
+          )}
           <section className="panel detail-panel">
             <div className="panel-heading">
               <h2>
@@ -258,53 +298,60 @@ export function AssetDetail() {
                 )}
               </div>
             )}
-            {write && a.status !== "ASSIGNED" && (
-              <div className="action-stack">
-                {a.status === "AVAILABLE" && (
-                  <Confirm
-                    label="Enviar a mantenimiento"
-                    description="El activo dejará de estar disponible para entregas."
-                    onConfirm={async () => {
-                      await api(
-                        orgPath(org.id, `/assets/${id}/status`),
-                        "PATCH",
-                        { status: "IN_MAINTENANCE" },
-                      );
-                      await client.invalidateQueries();
-                    }}
-                  />
-                )}
-                {a.status === "IN_MAINTENANCE" && (
-                  <Confirm
-                    label="Finalizar mantenimiento"
-                    description="El activo volverá a estar disponible."
-                    onConfirm={async () => {
-                      await api(
-                        orgPath(org.id, `/assets/${id}/status`),
-                        "PATCH",
-                        { status: "AVAILABLE" },
-                      );
-                      await client.invalidateQueries();
-                    }}
-                  />
-                )}
-                {!["RETIRED", "DISPOSED"].includes(a.status) && (
-                  <Confirm
-                    danger
-                    label="Dar de baja"
-                    description="El activo se archivará y conservará todo su historial. No podrá asignarse mientras esté dado de baja."
-                    onConfirm={async () => {
-                      await api(
-                        orgPath(org.id, `/assets/${id}/status`),
-                        "PATCH",
-                        { status: "RETIRED" },
-                      );
-                      await client.invalidateQueries();
-                    }}
-                  />
-                )}
-              </div>
-            )}
+            {write &&
+              a.asset_kind === "HARDWARE" &&
+              a.status !== "ASSIGNED" && (
+                <div className="action-stack">
+                  {a.status === "AVAILABLE" && (
+                    <Confirm
+                      label="Enviar a mantenimiento"
+                      description="El activo dejará de estar disponible para entregas."
+                      onConfirm={async () => {
+                        await api(
+                          orgPath(org.id, `/assets/${id}/status`),
+                          "PATCH",
+                          { status: "IN_MAINTENANCE" },
+                        );
+                        await client.invalidateQueries();
+                      }}
+                    />
+                  )}
+                  {a.status === "IN_MAINTENANCE" && (
+                    <Confirm
+                      label="Finalizar mantenimiento"
+                      description="El activo volverá a estar disponible."
+                      onConfirm={async () => {
+                        await api(
+                          orgPath(org.id, `/assets/${id}/status`),
+                          "PATCH",
+                          { status: "AVAILABLE" },
+                        );
+                        await client.invalidateQueries();
+                      }}
+                    />
+                  )}
+                  {!["RETIRED", "DISPOSED"].includes(a.status) && (
+                    <button
+                      className="button danger"
+                      onClick={() => setAction("retire")}
+                    >
+                      Dar de baja
+                    </button>
+                  )}
+                </div>
+              )}
+            {write &&
+              a.asset_kind === "DIGITAL" &&
+              a.status !== "PAYMENT_STOPPED" && (
+                <div className="action-stack">
+                  <button
+                    className="button danger"
+                    onClick={() => setAction("stop-payment")}
+                  >
+                    Dejar de pagar
+                  </button>
+                </div>
+              )}
           </section>
         </aside>
       </div>
@@ -384,7 +431,14 @@ export function AssetDetail() {
           ))}
         </div>
       </section>
-      {action && (
+      {["retire", "stop-payment"].includes(action) && (
+        <ClosureModal
+          digital={action === "stop-payment"}
+          id={id!}
+          onClose={() => setAction("")}
+        />
+      )}
+      {action && !["retire", "stop-payment"].includes(action) && (
         <AssignmentModal
           action={action}
           id={id!}
@@ -392,6 +446,81 @@ export function AssetDetail() {
         />
       )}
     </>
+  );
+}
+function ClosureModal({
+  digital,
+  id,
+  onClose,
+}: {
+  digital: boolean;
+  id: string;
+  onClose: () => void;
+}) {
+  const { org } = useSession(),
+    client = useQueryClient();
+  const [reason, setReason] = useState(""),
+    [pending, setPending] = useState(false),
+    [error, setError] = useState<unknown>();
+  return (
+    <Modal
+      title={digital ? "Dejar de pagar licencia" : "Dar de baja activo"}
+      onClose={() => !pending && onClose()}
+    >
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!reason.trim()) return;
+          setPending(true);
+          setError(undefined);
+          try {
+            await api(orgPath(org.id, `/assets/${id}/status`), "PATCH", {
+              status: digital ? "PAYMENT_STOPPED" : "RETIRED",
+              reason: reason.trim(),
+            });
+            await client.invalidateQueries();
+            onClose();
+          } catch (err) {
+            setError(err);
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        <p>
+          {digital
+            ? "Se registrará el cese de pago y se desactivará la renovación automática en AMS. Debes cancelar la suscripción también con el proveedor."
+            : "El activo se conservará en el histórico de su categoría, junto con su fecha de adquisición, fecha de baja y motivo. No podrá asignarse mientras esté dado de baja."}
+        </p>
+        <Field
+          label={digital ? "Motivo del cese de pago *" : "Motivo de la baja *"}
+        >
+          <textarea
+            required
+            maxLength={2000}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+        {error ? <ErrorBox error={error} /> : null}
+        <footer>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={pending}
+            onClick={onClose}
+          >
+            Cancelar
+          </button>
+          <button
+            className="button danger"
+            disabled={pending || !reason.trim()}
+          >
+            {pending ? "Guardando…" : "Confirmar"}
+          </button>
+        </footer>
+      </form>
+    </Modal>
   );
 }
 function AssignmentModal({

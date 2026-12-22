@@ -22,6 +22,7 @@ export const statuses: Record<string, string> = {
   RETIRED: "Dado de baja",
   DISPOSED: "Descartado",
   LOST: "Extraviado",
+  PAYMENT_STOPPED: "Pago suspendido",
 };
 export const lifeStates: Record<string, string> = {
   CURRENT: "Vida útil vigente",

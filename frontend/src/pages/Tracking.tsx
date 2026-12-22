@@ -55,6 +55,16 @@ export function LabelPage() {
     );
   if (q.isPending) return <Loading />;
   if (q.error) return <ErrorBox error={q.error} />;
+  if (q.data.some((asset) => asset.asset_kind !== "HARDWARE"))
+    return (
+      <ErrorBox
+        error={
+          new Error(
+            "Las etiquetas QR están disponibles únicamente para hardware. Selecciona equipos físicos en el inventario.",
+          )
+        }
+      />
+    );
   return <Labels assets={q.data} />;
 }
 function QR({

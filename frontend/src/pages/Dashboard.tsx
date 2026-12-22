@@ -115,8 +115,23 @@ export function Dashboard() {
                   "IN_MAINTENANCE",
                 ],
                 ["Dados de baja", c.retired, "#c8cbd0", "RETIRED"],
+                [
+                  "Licencias sin pago",
+                  c.payment_stopped,
+                  "#d97706",
+                  "PAYMENT_STOPPED",
+                ],
               ].map(([label, n, color, status]) => (
-                <Link key={label} to={`/assets?status=${status}`}>
+                <Link
+                  key={label}
+                  to={
+                    status === "RETIRED"
+                      ? "/asset-history"
+                      : status === "PAYMENT_STOPPED"
+                        ? "/asset-history?kind=DIGITAL"
+                        : `/assets?status=${status}`
+                  }
+                >
                   <span>
                     <i style={{ background: String(color) }} />
                     {label}

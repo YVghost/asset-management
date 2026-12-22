@@ -1563,3 +1563,11 @@ td a:hover {
     font-size: 8px;
   }
 }
+.archive-layout { display: grid; grid-template-columns: minmax(190px, 250px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.archive-categories { padding: 20px; display: grid; gap: 8px; }
+.archive-categories h2 { font-size: 16px; margin: 0 0 8px; }
+.archive-categories button { display: flex; justify-content: space-between; gap: 12px; text-align: left; padding: 12px; border: 1px solid #dbe2ea; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.archive-categories button[aria-pressed="true"] { background: #eff6ff; border-color: #2563eb; }
+.archive-reason { white-space: pre-wrap; min-width: 200px; max-width: 400px; overflow-wrap: anywhere; }
+.badge.payment_stopped { background: #fef3c7; color: #92400e; }
+@media (max-width: 800px) { .archive-layout { grid-template-columns: 1fr; } }

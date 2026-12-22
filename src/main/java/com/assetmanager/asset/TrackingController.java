@@ -34,13 +34,14 @@ public class TrackingController {
         Boolean.TRUE.equals(user.get("system_admin"))
             ? db.queryForList(
                 "select a.id,a.organization_id from assets a join organizations o on"
-                    + " o.id=a.organization_id where a.tracking_id=? and o.active=true",
+                    + " o.id=a.organization_id where a.tracking_id=? and a.asset_kind='HARDWARE'"
+                    + " and o.active=true",
                 trackingId)
             : db.queryForList(
                 "select a.id,a.organization_id from assets a join organizations o on"
                     + " o.id=a.organization_id join organization_memberships m on"
                     + " m.organization_id=o.id where a.tracking_id=? and m.user_id=? and"
-                    + " o.active=true",
+                    + " a.asset_kind='HARDWARE' and o.active=true",
                 trackingId,
                 user.get("id"));
     if (rows.isEmpty()) throw ApiException.missing();
